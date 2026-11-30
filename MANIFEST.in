@@ -1,0 +1,17 @@
+# Manifest controlling PyPI Source Distribution (sdist) contents
+include LICENSE
+include README.md
+include pyproject.toml
+include nex_arrow.py
+
+# Include native C core and component Python subsystems
+recursive-include nex_arrow_components *.h *.c *.py *.pyi
+
+# HARD EXCLUSIONS: Never upload internal harnesses or benchmarks to PyPI
+exclude _nex_build.sh
+exclude _nex_build.py
+exclude demo_live.py
+exclude converge_nex_arrow.py
+prune tests
+prune .github
+global-exclude *.so *.dylib *.o *.pyc __pycache__

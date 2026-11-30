@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=61.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nex-arrow"
+version = "0.1.0"
+description = "Zero-Copy Shared-Memory PyArrow IPC & Pyroaring Filter Fabric for Multi-Agent Swarms."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-or-later" }
+authors = [{ name = "The Trinity", email = "inquiries@houseoflawpc.com" }]
+keywords = ["pyarrow", "shared-memory", "ipc", "pyroaring", "multi-agent", "vyukov", "zero-copy", "duckdb", "nex-init"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: C",
+    "Topic :: System :: Distributed Computing",
+    "Topic :: Software Development :: Libraries :: Python Modules"
+]
+dependencies = [
+    "pyarrow>=14.0.0",
+    "nex-init>=0.1.0",
+]
+
+[project.optional-dependencies]
+fast = [
+    "pyroaring>=0.4.5",
+    "duckdb>=1.0.0",
+]
+sandbox = [
+    "nex-box>=0.2.2",
+    "nex-heal>=0.1.3",
+    "nex-airgap>=0.1.0",
+]
+all = [
+    "pyroaring>=0.4.5",
+    "duckdb>=1.0.0",
+    "nex-box>=0.2.2",
+    "nex-heal>=0.1.3",
+    "nex-airgap>=0.1.0",
+]
+
+[project.scripts]
+nex-arrow = "nex_arrow:main"
+
+[project.urls]
+Homepage = "https://github.com/Alottagoodman/nex-arrow"
+Repository = "https://github.com/Alottagoodman/nex-arrow"
+Documentation = "https://github.com/Alottagoodman/nex-arrow#readme"
+
+[tool.setuptools]
+py-modules = ["nex_arrow"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["nex_arrow_components*"]
+
+[tool.setuptools.package-data]
+nex_arrow_components = ["*.so", "*.dylib", "*.h", "*.pyi"]

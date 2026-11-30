@@ -1,0 +1,37 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C / Native Shared Libraries (compiled JIT or in CI)
+*.so
+*.dylib
+*.dll
+*.o
+*.a
+
+# Distribution / packaging artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Operating System Noise
+.DS_Store
+Thumbs.db
+
+# POSIX Shared Memory Leaks / Fallback Inodes
+/dev/shm/nex_arrow*
+/tmp/nex_arrow*
+
+# Internal Nexus Materializers & Ephemeral Scaffolding
+_nex_build.sh
+_nex_build.py
+test_real_world.py
+.nex_*
+.cache/

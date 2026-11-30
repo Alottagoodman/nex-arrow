@@ -1,0 +1,54 @@
+name: Release & Distribute nex-arrow
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write  # MANDATORY FOR OIDC TOKENLESS EXCHANGE (PEP 740)
+
+jobs:
+  test-and-audit:
+    name: Verification Audit (${{ matrix.python-version }} on ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build C11 Core & Run Test Matrix
+        run: |
+          cc -std=c11 -D_POSIX_C_SOURCE=200809L -O3 -fPIC -shared -I./nex_arrow_components ./nex_arrow_components/ring.c -o ./nex_arrow_components/libnex_arrow.so
+          pip install pyarrow nex-init
+          NEX_ARROW_LIB=$PWD/nex_arrow_components/libnex_arrow.so PYTHONPATH=. python3 -m unittest discover -s tests -v
+
+  build-and-publish:
+    name: Build Wheel & Publish to PyPI
+    needs: [test-and-audit]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/nex-arrow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and Package
+        run: |
+          cc -std=c11 -D_POSIX_C_SOURCE=200809L -O3 -fPIC -shared -I./nex_arrow_components ./nex_arrow_components/ring.c -o ./nex_arrow_components/libnex_arrow.so
+          uv build --out-dir dist/
+      - name: Publish to PyPI (PEP 740 OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+          attestations: true
