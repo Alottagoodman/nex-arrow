@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 import uuid
 
-# Synchronized with NA_SLOT_SIZE in ring.h (16 MiB)
 SLOT_SIZE = 16_777_216
 
 
@@ -43,8 +42,9 @@ def _setup_signatures(lib: ctypes.CDLL) -> ctypes.CDLL:
 
 def _compile_so(c_source: Path, output_so: Path) -> None:
     output_so.parent.mkdir(parents=True, exist_ok=True)
+    cc_bin = os.environ.get("CC", "cc")
     cmd = [
-        "cc",
+        cc_bin,
         "-std=c11",
         "-D_POSIX_C_SOURCE=200809L",
         "-O3",
@@ -117,7 +117,15 @@ class WriteLease:
         self._done = True
 
     def abort(self) -> None:
-        self.commit(0)
+        if not self._done:
+            self.commit(0)
+
+    def __enter__(self) -> "WriteLease":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if not self._done:
+            self.abort()
 
 
 class ReadLease:
@@ -135,6 +143,13 @@ class ReadLease:
         if self._ring._lib.na_release(self._ring._handle, self.token) != 1:
             raise RuntimeError("native ring release failed")
         self._released = True
+
+    def __enter__(self) -> "ReadLease":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if not self._released:
+            self.release()
 
 
 class Ring:

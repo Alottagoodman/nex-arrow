@@ -7,15 +7,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
-from typing import Any, List
+from typing import List
 
 import pyarrow as pa
 import nex_arrow_components as _comp
+from nex_init.router import install_parent_proxy
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
-# Direct module-level bindings
 Ring = _comp.Ring
 ReadLease = _comp.ReadLease
 WriteLease = _comp.WriteLease
@@ -33,6 +32,7 @@ class SharedMemoryArrow:
     """High-level Pythonic wrapper for lane-sharded zero-copy Arrow IPC."""
     def __init__(self, lane_name: str = "telemetry", capacity: int = 8, create: bool = True):
         self.name = f"/nex_arrow_{lane_name}"
+        self._create = create
         if create:
             try:
                 Ring.unlink(self.name)
@@ -53,7 +53,19 @@ class SharedMemoryArrow:
 
     def unlink(self) -> None:
         self.ring.close()
-        Ring.unlink(self.name)
+        try:
+            Ring.unlink(self.name)
+        except OSError:
+            pass
+
+    def __enter__(self) -> "SharedMemoryArrow":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._create:
+            self.unlink()
+        else:
+            self.close()
 
 
 def run_cli(argv: List[str] | None = None) -> int:
@@ -67,8 +79,11 @@ def run_cli(argv: List[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.clean:
-        Ring.unlink(f"/nex_arrow_{args.lane}")
-        sys.stdout.write(f"[✓] Unlinked shared memory lane: {args.lane}\n")
+        try:
+            Ring.unlink(f"/nex_arrow_{args.lane}")
+            sys.stdout.write(f"[✓] Unlinked shared memory lane: {args.lane}\n")
+        except OSError:
+            sys.stdout.write(f"[ℹ] Shared memory lane '{args.lane}' already clean.\n")
         return 0
 
     sys.stdout.write(f"nex-arrow v{__version__} | Active lane: {args.lane} | Slot size: {SLOT_SIZE} bytes\n")
@@ -78,6 +93,8 @@ def run_cli(argv: List[str] | None = None) -> int:
 def main() -> None:
     sys.exit(run_cli(sys.argv[1:]))
 
+
+__getattr__, __dir__, __all__ = install_parent_proxy(globals(), __file__, __name__)
 
 if __name__ == "__main__":
     main()

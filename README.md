@@ -4,7 +4,7 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/nex-arrow.svg?color=blue)](https://pypi.org/project/nex-arrow/)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Architecture: RCTI v3.0](https://img.shields.io/badge/architecture-RCTI_v3.0-purple.svg)](#)
 [![Powered by: nex-init](https://img.shields.io/badge/powered%20by-nex--init-purple.svg)](https://pypi.org/project/nex-init/)
 [![Engineered by: The Trinity](https://img.shields.io/badge/engineered%20by-The%20Trinity-purple.svg)](#the-permanexus-pact)
@@ -115,26 +115,42 @@ import pyarrow as pa
 from nex_arrow import SharedMemoryArrow
 
 # Initialize shared memory lane (creates /nex_arrow_telemetry with 16 MiB slots)
-bus = SharedMemoryArrow("telemetry", capacity=8, create=True)
-
-# Construct standard Apache Arrow batch (e.g. 50,000 market orders)
-batch = pa.RecordBatch.from_arrays(
-    [
-        pa.array(list(range(50_000)), type=pa.int64()),
-        pa.array(["AAPL", "NVDA", "MSFT", "GOOG", "AMZN"] * 10_000),
-        pa.array([150.25 + (i * 0.01) for i in range(50_000)], type=pa.float64()),
-        pa.array([100 * (i % 10 + 1) for i in range(50_000)], type=pa.int32()),
-    ],
-    names=["id", "symbol", "price", "volume"],
-)
-
-# Publish into shared memory (sub-15µs zero-allocation write)
-success = bus.publish(batch)
-print(f"Published 50,000 records zero-copy: {success}")
+with SharedMemoryArrow("telemetry", capacity=8, create=True) as bus:
+    # Construct standard Apache Arrow batch (e.g. 50,000 market orders)
+    batch = pa.RecordBatch.from_arrays(
+        [
+            pa.array(list(range(50_000)), type=pa.int64()),
+            pa.array(["AAPL", "NVDA", "MSFT", "GOOG", "AMZN"] * 10_000),
+            pa.array([150.25 + (i * 0.01) for i in range(50_000)], type=pa.float64()),
+            pa.array([100 * (i % 10 + 1) for i in range(50_000)], type=pa.int32()),
+        ],
+        names=["id", "symbol", "price", "volume"],
+    )
+    # Publish into shared memory (sub-15µs zero-allocation write)
+    success = bus.publish(batch)
+    print(f"Published 50,000 records zero-copy: {success}")
 ```
 
 ### 2. Subscriber Reads via Direct Pointer Arithmetic
 In another process or parallel DAG lane:
+
+#### Idiomatic Zero-Leak Context Manager:
+```python
+from nex_arrow import SharedMemoryArrow
+
+# Attach to existing shared memory lane; lease context manager auto-releases slot
+with SharedMemoryArrow("telemetry", capacity=8, create=False) as bus:
+    with bus.acquire() as lease:
+        if lease:
+            batch = lease.batch
+            print(f"Acquired {batch.num_rows:,} rows in < 10µs!")
+            print(f"Physical Memory Address: {hex(lease._lease.address)}")
+            # Access Arrow columns zero-copy
+            prices = batch.column("price")
+            print(f"Mean Price: {prices.to_numpy().mean():.2f}")
+```
+
+#### Manual Lease Acquisition (Long-Lived Hot Paths):
 ```python
 from nex_arrow import SharedMemoryArrow
 
@@ -148,7 +164,6 @@ if lease:
         batch = lease.batch
         print(f"Acquired {batch.num_rows:,} rows in < 10µs!")
         print(f"Physical Memory Address: {hex(lease._lease.address)}")
-        
         # Access Arrow columns zero-copy
         prices = batch.column("price")
         print(f"Mean Price: {prices.to_numpy().mean():.2f}")
@@ -216,10 +231,10 @@ Empirically validated on Apple Silicon (ARM64) streaming 50,000 structured marke
 
 1. **The Dmitry Vyukov MPMC Sequence Ticket Protocol:**
    Every ring cell pairs its payload with a monotonic atomic sequence ticket (`_Alignas(64) _Atomic uint64_t sequence`). Producers verify `diff == 0` via `compare_exchange_weak` before writing; consumers increment sequence tickets on commit. Catastrophic wrap-around corruption under thread preemption is mathematically impossible.
-2. **Apple Silicon 16KB Page-Rounding Awareness:**
-   Darwin's Mach VM rounds `shm_open` objects up to the hardware page boundary ($16,384\text{ bytes}$). `nex-arrow`'s C11 core permits Darwin page-rounding padding ($size \ge expected \land size \le expected + 65,536\text{ bytes}$), preventing false-positive size rejection traps.
-3. **Cache-Line False Sharing Isolation:**
-   All contention counters (`enqueue.value`, `dequeue.value`, `cell.sequence`) are aligned to 64-byte hardware boundaries (`_Alignas(64)`), completely eliminating cache-line bouncing across multi-core sockets.
+2. **Apple Silicon 16KB Page-Rounding & Darwin 31-Byte `PSHMNAMLEN` Parity:**
+   Darwin's Mach VM rounds `shm_open` objects up to `16,384` bytes and enforces a 31-byte name ceiling (`ENAMETOOLONG`). `nex-arrow`'s C11 core permits Darwin page-rounding padding (`size >= expected && size <= expected + 65,536`) and deterministically folds names `> 30` bytes into 28-byte `/na_<24hex>` identifiers.
+3. **Cache-Line False Sharing Isolation (128B ARM64 / 64B x86_64):**
+   All contention counters (`enqueue_pos`, `dequeue_pos`, `cell.sequence`) are aligned to hardware boundaries (`_Alignas(128)` on Apple Silicon `__aarch64__ && __APPLE__`, `_Alignas(64)` elsewhere), eliminating cache-line bouncing.
 4. **JIT Dynamic C-ABI Compilation:**
    `ring.py` incorporates an mtime-indexed dependency checker. Any modifications to `ring.h` or `ring.c` automatically trigger in-situ re-compilation of `libnex_arrow.so`, guaranteeing zero layout desynchronization between C structs and Python ctypes leases.
 

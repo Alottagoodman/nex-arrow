@@ -18,6 +18,13 @@ class ArrowBatchLease:
     def release(self) -> None:
         self._lease.release()
 
+    def __enter__(self) -> "ArrowBatchLease":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if not self._lease._released:
+            self.release()
+
 
 def publish_record_batch(ring: Ring, batch) -> bool:
     import pyarrow as pa
